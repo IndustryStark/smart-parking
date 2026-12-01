@@ -192,8 +192,8 @@ def create_app(service, hardware=None, mock=False, admin_password=None, secret=N
         return jsonify(ok=True)
 
     # ---- admin: generic CRUD --------------------------------------------------------------------
-    # SPI + RFID reset, servo, status LED, the two push buttons
-    RESERVED_PINS = {8, 9, 10, 11, 25, config.SERVO_PIN, config.REPEAT_BUTTON_PIN, config.HELP_BUTTON_PIN,
+    # SPI (incl. CE1 = GPIO7, claimed by the kernel) + RFID reset, servo, status LED, the two push buttons
+    RESERVED_PINS = {7, 8, 9, 10, 11, 25, config.SERVO_PIN, config.REPEAT_BUTTON_PIN, config.HELP_BUTTON_PIN,
                     *config.LED_PINS.values()}
 
     def check_pins(vals, spot_id=None):

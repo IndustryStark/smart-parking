@@ -60,7 +60,7 @@ def test_simulated_buttons_and_led_show_in_state(client):
 def test_led_button_pins_are_reserved(client):
     login(client)
     zone = client.get("/api/admin/zones").get_json()[0]["id"]
-    for pin in (17, 18, 27, 22, 26, 12):
+    for pin in (17, 18, 27, 22, 26, 12, 7, 8, 25):
         r = client.post("/api/admin/spots", json={"name": f"X{pin}", "zone_id": zone, "gpio_pin": pin})
         assert r.status_code == 400, pin
 

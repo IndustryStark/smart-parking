@@ -186,7 +186,7 @@ Use a 330 ohm resistor per colour channel unless the LED module already has them
 The RC522 pin labelled IRQ stays unconnected. Never power the RC522 from 5 V.
 These are the Pi's default SPI0 pins, so no code change is needed: `tools/hwtest.py rfid` and the app use them as they are.
 
-Change a spot's pins in the admin panel; sensors are reconfigured immediately. The panel refuses pins 8, 9, 10, 11, 25
+Change a spot's pins in the admin panel; sensors are reconfigured immediately. The panel refuses pins 7, 8, 9, 10, 11, 25
 (RFID), 12 (servo), 17, 18, 27 (LED), 22 and 26 (buttons), pins outside 2-27, and a pin already used by another spot.
 
 ## Tests
