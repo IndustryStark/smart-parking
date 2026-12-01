@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run ON THE PI, from the project folder:  sudo bash deploy/install.sh [--kiosk]
+# Run ON THE PI, from the project folder:  sudo bash deploy/install.sh [--kiosk] [--password <admin password>]
+# Without --password the first install asks for one (Enter = random); later runs keep the existing one.
 # Safe to run again after every upload: it only adds what is missing and restarts the service.
 set -euo pipefail
 
@@ -14,13 +15,42 @@ case "$APP_DIR" in
 esac
 sudo -u "$APP_USER" test -w "$APP_DIR" || { echo "$APP_USER cannot write to $APP_DIR. Unzip the project in your home folder and run again."; exit 1; }
 KIOSK=0
-for arg in "$@"; do
-  case "$arg" in
+ADMIN_PW=""
+while [ $# -gt 0 ]; do
+  case "$1" in
     --kiosk) KIOSK=1 ;;
-    *) echo "unknown option: $arg  (use --kiosk)"; exit 1 ;;
+    --password) [ $# -ge 2 ] || { echo "--password needs a value, e.g. --password MyPass123"; exit 1; }
+                ADMIN_PW="$2"; shift ;;
+    --password=*) ADMIN_PW="${1#--password=}" ;;
+    *) echo "unknown option: $1  (use --kiosk, --password <new admin password>)"; exit 1 ;;
   esac
+  shift
 done
 PORT=5000
+ENV_FILE=/etc/smartparking.env
+
+# Admin password rules: at least 8 characters (same as the admin panel), and no spaces, quotes, \ $ ` or #,
+# so it survives the env file and ssh unchanged.
+check_password() {
+  [ "${#1}" -ge 8 ] || { echo "The admin password needs at least 8 characters."; return 1; }
+  case "$1" in
+    *[[:space:]\"\'\\\$\`#]*) echo "The admin password must not contain spaces, quotes, \\, \$, \` or #."; return 1 ;;
+  esac
+}
+
+if [ -n "$ADMIN_PW" ]; then
+  check_password "$ADMIN_PW" || exit 1
+elif [ ! -f "$ENV_FILE" ] && [ -t 0 ]; then
+  # First install, run by a person: ask now, before the long package install.
+  while true; do
+    read -rsp "Choose the admin password (at least 8 characters, Enter for a random one): " ADMIN_PW; echo
+    [ -z "$ADMIN_PW" ] && break
+    check_password "$ADMIN_PW" || continue
+    read -rsp "Type it again: " PW2; echo
+    [ "$ADMIN_PW" = "$PW2" ] && break
+    echo "The two passwords differ, try again."
+  done
+fi
 
 echo "==> Installing system packages"
 apt-get update -qq
@@ -45,17 +75,27 @@ sudo -u "$APP_USER" "$APP_DIR/venv/bin/pip" install --quiet --no-deps mfrc522
 sudo -u "$APP_USER" mkdir -p "$APP_DIR/data"
 
 
-ENV_FILE=/etc/smartparking.env
 if [ ! -f "$ENV_FILE" ]; then
-  echo "==> Creating $ENV_FILE with a random admin password"
-  ADMIN_PW="$(openssl rand -base64 12 | tr -d '/+=')"
-  umask 077
-  cat > "$ENV_FILE" <<EOF
+  if [ -n "$ADMIN_PW" ]; then
+    echo "==> Creating $ENV_FILE with the admin password you chose"
+  else
+    echo "==> Creating $ENV_FILE with a random admin password"
+    ADMIN_PW="$(openssl rand -base64 12 | tr -d '/+=')"
+    echo "    Admin password: $ADMIN_PW   (write it down; change it with: sudo bash setup.sh --password <new>)"
+  fi
+  # Subshell: keep umask 077 for this secret file only, not for files created later (service, kiosk).
+  (umask 077; cat > "$ENV_FILE" <<EOF
 PARKING_ADMIN_PASSWORD=$ADMIN_PW
 PARKING_SECRET=$(openssl rand -hex 24)
 PARKING_RESERVATION_S=180
 EOF
-  echo "    Admin password: $ADMIN_PW   (stored in $ENV_FILE, change it there and restart the service)"
+  )
+elif [ -n "$ADMIN_PW" ]; then
+  echo "==> Setting the new admin password in $ENV_FILE"
+  (umask 077; { grep -v '^PARKING_ADMIN_PASSWORD=' "$ENV_FILE" || true; echo "PARKING_ADMIN_PASSWORD=$ADMIN_PW"; } > "$ENV_FILE.new")
+  mv "$ENV_FILE.new" "$ENV_FILE"
+else
+  echo "==> Keeping the admin password in $ENV_FILE (to change it: sudo bash setup.sh --password <new>)"
 fi
 
 echo "==> Installing the systemd service"

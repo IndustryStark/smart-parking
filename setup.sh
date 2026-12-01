@@ -4,6 +4,7 @@
 #
 #   sudo bash setup.sh             # install everything; Smart Parking then starts on every boot
 #   sudo bash setup.sh --kiosk     # ... and open the entrance screen fullscreen after login
+#   sudo bash setup.sh --password MyPass123   # set (or reset) the admin password; without it you are asked
 #
 # Safe to run again (for example after downloading a newer ZIP into the same folder).
 set -euo pipefail
@@ -16,7 +17,7 @@ ARGS=()
 for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;          # install even though this is not a Raspberry Pi (GPIO will not work)
-    -h|--help) sed -n '2,8p' "$SCRIPT" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,9p' "$SCRIPT" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) ARGS+=("$arg") ;;
   esac
 done

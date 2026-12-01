@@ -13,11 +13,23 @@ per-spot sensors keep a live map of the lot.
 sudo bash setup.sh            # add --kiosk to open the entrance screen fullscreen after login
 ```
 
+   It asks you to choose the admin password (press Enter for a random one, printed once).
+
 3. Reboot once (`sudo reboot`). Smart Parking now starts by itself on every boot.
 
-`setup.sh` installs the system packages, enables SPI, creates the Python environment, generates the admin password
-(printed once, stored in `/etc/smartparking.env`) and installs the service. Afterwards open `http://<pi-address>:5000/admin`.
-Run it again after unzipping a newer version into the same folder; the database in `data/` is kept.
+`setup.sh` installs the system packages, enables SPI, creates the Python environment, stores the admin password
+in `/etc/smartparking.env` and installs the service. Afterwards open `http://<pi-address>:5000/admin`.
+
+**Forgot the admin password?** Set a new one (at least 8 characters, no spaces, quotes, `\`, `$`, `` ` `` or `#`):
+
+```bash
+sudo bash setup.sh --password MyNewPass123
+```
+
+The password lives only on the Pi, never in the repository. A password changed in the admin panel is replaced by
+the one in `/etc/smartparking.env` on the next restart, so use `--password` to change it for good.
+
+Run `setup.sh` again after unzipping a newer version into the same folder; the database in `data/` is kept.
 Wire the hardware first (see "Wiring" below) and test it with `tools/hwtest.py`.
 
 ## Run
@@ -53,7 +65,8 @@ That copies the project to `~/smartparking` on the Pi and runs `deploy/install.s
 
 1. installs the system packages (gpiozero, lgpio, spidev, RPi.GPIO shim) and creates a venv that sees them,
 2. enables SPI and adds your user to the `gpio` and `spi` groups,
-3. creates `/etc/smartparking.env` with a random admin password (printed once, change it there),
+3. creates `/etc/smartparking.env` with the admin password: pass `--password <pw>` to set or reset it,
+   otherwise the first install asks you (Enter = random, printed once),
 4. installs and starts the `smartparking` systemd service, which starts on every boot and restarts on failure,
 5. with `--kiosk`: opens the entrance screen fullscreen in Chromium after login (enable desktop autologin with `raspi-config`).
 
