@@ -79,6 +79,11 @@ svg.map.clickable .spot-g{cursor:pointer}
 .tabs button[aria-selected=true]{background:var(--surface);border:1px solid var(--line);border-bottom-color:var(--surface);margin-bottom:-1px;font-weight:600}
 .login{max-width:320px;margin:60px auto;display:grid;gap:12px}
 .err{color:var(--occ);min-height:1.4em}
+/* admin tables: per-row save result and unsaved-edit highlight */
+.row-msg{font-size:.85rem;margin-top:4px;max-width:260px}
+.row-msg:empty{display:none}
+tr.unsaved td{background:var(--accent-bg)}
+tr.failed td{background:var(--occ-bg)}
 .order{list-style:none;padding:0;margin:0;display:grid;gap:6px}
 .order li{display:flex;gap:8px;align-items:center;background:var(--box);border-radius:6px;padding:6px 10px}
 .order li span{flex:1}

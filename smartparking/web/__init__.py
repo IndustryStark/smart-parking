@@ -201,15 +201,15 @@ def create_app(service, hardware=None, mock=False, admin_password=None, secret=N
         pins = [vals[k] for k in ("gpio_pin", "trigger_pin") if vals.get(k) is not None]
         if len(pins) == 2 and pins[0] == pins[1]:
             raise ValueError("echo and trigger pins must differ")
-        used = set()
-        for r in db.q("SELECT id, gpio_pin, trigger_pin FROM spots"):
+        used = {}  # pin -> name of the spot using it
+        for r in db.q("SELECT id, name, gpio_pin, trigger_pin FROM spots"):
             if r["id"] != spot_id:
-                used |= {r["gpio_pin"], r["trigger_pin"]}
+                used.update({pin: r["name"] for pin in (r["gpio_pin"], r["trigger_pin"]) if pin is not None})
         for p in pins:
             if p in RESERVED_PINS:
                 raise ValueError(f"GPIO{p} is used by the RFID reader, servo, LED or buttons")
             if p in used:
-                raise ValueError(f"GPIO{p} is already used by another spot")
+                raise ValueError(f"GPIO{p} is already used by spot {used[p]}")
 
     def spots_changed():
         """Reconfigure sensors. Returns a warning text instead of failing a request that already saved."""

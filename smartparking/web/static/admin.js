@@ -30,35 +30,69 @@ function crud(cfg) {
   const collect = (cols, els) => Object.fromEntries(cols.filter(c => c.type !== 'readonly').map((c, i) => [c.key, read(c, els[i])]));
 
   const editable = cfg.cols.filter(c => c.type !== 'readonly');
+  let flash = null;   // { key, text, bad }: message shown next to a row's buttons after the table is rebuilt
+
+  // Every row reports its own result right next to its buttons: a refused save must be impossible to miss,
+  // otherwise the typed values stay on screen and look saved until the next reload.
   const rowEl = (row) => {
     const els = [];
     const tds = cfg.cols.map(c => {
       const el = input(c, row); if (c.type !== 'readonly') els.push(el);
       return h('td', { class: c.type === 'number' ? 'num' : '' }, el);
     });
-    const save = h('button', { onclick: async () => {
-      try { const r = await api('PUT', `/api/admin/${cfg.table}/${row[pk]}`, collect(cfg.cols, els)); toast(status, r.warning || 'Saved', !!r.warning); await refresh(); }
-      catch (e) { toast(status, e.message, true); }
-    } }, 'Save');
+    const msg = h('div', { class: 'row-msg', role: 'status' });
+    let tr;
+    const doSave = async () => {
+      try {
+        const r = await api('PUT', `/api/admin/${cfg.table}/${row[pk]}`, collect(cfg.cols, els));
+        flash = { key: row[pk], text: r.warning || 'Saved', bad: !!r.warning };
+        toast(status, '', false);
+        await refresh();
+      } catch (e) {
+        toast(msg, 'Not saved: ' + e.message, true);
+        tr.classList.add('unsaved', 'failed');
+      }
+    };
+    const save = h('button', { onclick: doSave }, 'Save');
     const del = h('button', { class: 'danger', onclick: async () => {
       if (!window.confirm(`Delete this ${cfg.title.toLowerCase()} entry?`)) return;
       try { await api('DELETE', `/api/admin/${cfg.table}/${row[pk]}`); await refresh(); }
-      catch (e) { toast(status, e.message, true); }
+      catch (e) { toast(msg, e.message, true); }
     } }, 'Delete');
-    return h('tr', {}, tds, h('td', {}, h('div', { class: 'row' }, save, del)));
+    tr = h('tr', {}, tds, h('td', {}, h('div', { class: 'row' }, save, del), msg));
+    watchEdits(tr, els, save, doSave);
+    if (flash && flash.key === row[pk]) { toast(msg, flash.text, flash.bad); flash = null; }
+    return tr;
   };
 
+  // Highlight Save while a row has unsaved edits, and let Enter in a text/number field save the row.
+  function watchEdits(tr, els, saveBtn, doSave) {
+    const dirty = () => { tr.classList.add('unsaved'); tr.classList.remove('failed'); saveBtn.classList.add('primary'); };
+    els.forEach(el => {
+      el.addEventListener('input', dirty);
+      el.addEventListener('change', dirty);
+      if (el.tagName === 'INPUT' && el.type !== 'checkbox')
+        el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSave(); } });
+    });
+  }
+
   const addEls = [];
+  const addMsg = h('div', { class: 'row-msg', role: 'status' });
+  const doAdd = async () => {
+    try {
+      const r = await api('POST', '/api/admin/' + cfg.table, collect(cfg.cols, addEls));
+      toast(addMsg, r.warning || 'Added', !!r.warning); addEls.forEach(el => { if (el.type === 'checkbox') el.checked = !!el.dataset.def; else if (el.tagName !== 'SELECT') el.value = ''; });
+      await refresh();
+    } catch (e) { toast(addMsg, 'Not added: ' + e.message, true); }
+  };
   const addRow = h('tr', {}, cfg.cols.map(c => {
     const el = input(c, null); if (c.type !== 'readonly') addEls.push(el);
     return h('td', { class: c.type === 'number' ? 'num' : '' }, el);
-  }), h('td', {}, h('button', { class: 'primary', onclick: async () => {
-    try {
-      const r = await api('POST', '/api/admin/' + cfg.table, collect(cfg.cols, addEls));
-      toast(status, r.warning || 'Added', !!r.warning); addEls.forEach(el => { if (el.type === 'checkbox') el.checked = !!el.dataset.def; else if (el.tagName !== 'SELECT') el.value = ''; });
-      await refresh();
-    } catch (e) { toast(status, e.message, true); }
-  } }, 'Add')));
+  }), h('td', {}, h('button', { class: 'primary', onclick: doAdd }, 'Add'), addMsg));
+  addEls.forEach(el => {
+    if (el.tagName === 'INPUT' && el.type !== 'checkbox')
+      el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
+  });
   addEls.forEach((el, i) => { if (editable[i].type === 'check') el.checked = !!editable[i].default; });
 
   async function refresh() {
@@ -227,6 +261,9 @@ function showLogin() {
     h('h2', {}, 'Admin login'), pw, h('button', { class: 'primary', type: 'submit' }, 'Log in'), err));
   pw.focus();
 }
+
+// Warn before leaving the page while a row has edits that were never saved.
+window.addEventListener('beforeunload', e => { if (document.querySelector('tr.unsaved')) { e.preventDefault(); e.returnValue = ''; } });
 
 $('#logout').addEventListener('click', async () => { await api('POST', '/api/admin/logout', {}); showLogin(); });
 api('GET', '/api/admin/me').then(r => r.authenticated ? showApp() : showLogin());

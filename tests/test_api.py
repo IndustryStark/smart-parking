@@ -76,7 +76,8 @@ def test_gpio_pin_conflicts_are_rejected(client):
     assert new(4, trigger_pin=4).status_code == 400
     assert new(4).status_code == 201            # a free pin works
     spots = {s["name"]: s["id"] for s in client.get("/api/admin/spots").get_json()}
-    assert client.put(f"/api/admin/spots/{spots['A1']}", json={"gpio_pin": 6}).status_code == 400   # A2's pin
+    r = client.put(f"/api/admin/spots/{spots['A1']}", json={"gpio_pin": 6})   # A2's pin
+    assert r.status_code == 400 and "spot A2" in r.get_json()["error"]
     assert client.put(f"/api/admin/spots/{spots['A1']}", json={"gpio_pin": 5}).status_code == 200   # own pin is fine
 
 
@@ -125,3 +126,14 @@ def test_state_reflects_parking_flow_and_events_are_logged(client):
     assert state["counts"]["occupied"] == 1
     kinds = [e["kind"] for e in client.get("/api/admin/events").get_json()]
     assert kinds[:2] == ["PARKED", "RESERVED"]
+
+
+def test_sensor_change_is_saved(client):
+    """Switching a spot to ultrasonic with echo + trigger pins persists (as the admin page sends it: strings)."""
+    login(client)
+    a1 = next(s for s in client.get("/api/admin/spots").get_json() if s["name"] == "A1")
+    body = {"name": "A1", "zone_id": str(a1["zone_id"]), "x": "2", "y": "0",
+            "sensor_kind": "ultrasonic", "gpio_pin": "4", "trigger_pin": "23"}
+    assert client.put(f"/api/admin/spots/{a1['id']}", json=body).status_code == 200
+    a1 = next(s for s in client.get("/api/admin/spots").get_json() if s["name"] == "A1")
+    assert (a1["sensor_kind"], a1["gpio_pin"], a1["trigger_pin"]) == ("ultrasonic", 4, 23)
