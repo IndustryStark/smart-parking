@@ -36,7 +36,8 @@ def main():
         on_tag=lambda uid: holder["service"].handle_tag(uid),
         on_change=lambda spot_id, occupied: holder["service"].handle_spot_change(spot_id, occupied),
         on_repeat=lambda: holder["service"].handle_repeat(),
-        on_help=lambda: holder["service"].handle_help())
+        on_help=lambda: holder["service"].handle_help(),
+        on_sensor_problem=lambda spot_id, msg: holder["service"]._log("SENSOR_ERROR", msg, spot_id=spot_id))
     feedback = Feedback(hw.led, go_s=config.BARRIER_OPEN_S, deny_s=config.LED_DENY_S)
     service = ParkingService(db, hw.barrier, reservation_timeout=config.RESERVATION_TIMEOUT_S,
                              entrance_message_s=config.ENTRANCE_MESSAGE_S, feedback=feedback)

@@ -37,10 +37,15 @@ class Debouncer:
 class SensorBank:
     """Real GPIO sensors. configure(spots) (re)builds devices from the spots table."""
 
-    def __init__(self, on_change, poll_s=0.1, debounce_s=1.0, threshold_m=0.30, max_m=1.5):
+    def __init__(self, on_change, poll_s=0.1, debounce_s=1.0, threshold_m=0.30, max_m=1.5,
+                 min_valid_m=0.02, silent_s=5.0, on_problem=None):
         self.on_change = on_change
         self.poll_s, self.debounce_s = poll_s, debounce_s
         self.threshold_m, self.max_m = threshold_m, max_m
+        # gpiozero reports 0 cm when no echo comes back (wiring, 3.3 V power, swapped pins). Such readings are
+        # ignored instead of counting as "car present"; after `silent_s` without a valid one, on_problem() is told.
+        self.min_valid_m, self.silent_s = min_valid_m, silent_s
+        self.on_problem = on_problem
         self._entries = {}   # spot_id -> dict(device, kind, deb, window)
         self._lock = threading.RLock()
         self._stop = threading.Event()
@@ -78,7 +83,8 @@ class SensorBank:
                     errors.append(f"spot {label} (GPIO{s['gpio_pin']}): {exc}")
                     continue
                 self._entries[s["id"]] = dict(
-                    device=dev, kind=kind, window=deque(maxlen=5),
+                    device=dev, kind=kind, window=deque(maxlen=5), name=label, spot_id=s["id"],
+                    last_valid=time.monotonic(), silent=False,
                     deb=Debouncer(max(1, round(self.debounce_s / self.poll_s)),
                                   initial=s.get("state") == "OCCUPIED"))
         if self._thread is None:
@@ -101,10 +107,31 @@ class SensorBank:
             self._entries = {}
 
     def _sample(self, e):
+        """True / False = car present / absent; None = no valid reading this time (state is left alone)."""
         if e["kind"] == "ir":
             return bool(e["device"].is_active)  # active = pin LOW = obstacle seen
-        e["window"].append(e["device"].distance)  # metres
+        d = e["device"].distance  # metres
+        now = time.monotonic()
+        if d is None or d < self.min_valid_m:
+            if not e["silent"] and now - e["last_valid"] >= self.silent_s:
+                e["silent"] = True
+                self._problem(e, f"Spot {e['name']}: ultrasonic sensor is not answering (no echo). Check that "
+                                 "GPIO pin = ECHO and trigger pin = TRIG, VCC is 5 V, and the ECHO divider and GND.")
+            return None
+        e["last_valid"] = now
+        if e["silent"]:
+            e["silent"] = False
+            self._problem(e, f"Spot {e['name']}: ultrasonic sensor is answering again.")
+        e["window"].append(d)
         return statistics.median(e["window"]) < self.threshold_m
+
+    def _problem(self, e, message):
+        print(message)
+        if self.on_problem:
+            try:
+                self.on_problem(e.get("spot_id"), message)
+            except Exception as exc:
+                print("sensor problem handler error:", exc)
 
     def _loop(self):
         while not self._stop.is_set():
@@ -112,7 +139,10 @@ class SensorBank:
                 items = list(self._entries.items())
             for spot_id, e in items:
                 try:
-                    changed = e["deb"].update(self._sample(e))
+                    sample = self._sample(e)
+                    if sample is None:
+                        continue
+                    changed = e["deb"].update(sample)
                 except Exception as exc:
                     print("sensor error on spot", spot_id, exc)
                     continue

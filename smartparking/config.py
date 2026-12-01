@@ -16,8 +16,12 @@ BARRIER_OPEN_S = 5
 # Spot sensors
 SENSOR_POLL_S = 0.1
 SENSOR_DEBOUNCE_S = 1.0          # a reading must be stable this long before it counts
-ULTRASONIC_THRESHOLD_M = 0.30    # closer than this = car present
+# Ultrasonic: closer than this = car present. Measure an empty spot with `tools/hwtest.py ultrasonic` and set it
+# between that and a parked car, e.g. PARKING_ULTRASONIC_CM=8 in /etc/smartparking.env for a model lot.
+ULTRASONIC_THRESHOLD_M = float(os.environ.get("PARKING_ULTRASONIC_CM", "30")) / 100
 ULTRASONIC_MAX_M = 1.5
+ULTRASONIC_MIN_VALID_M = 0.02    # below the HC-SR04's 2 cm range = no echo (gpiozero then reports 0 cm), not a car
+ULTRASONIC_SILENT_S = 5.0        # no valid reading for this long -> logged as a sensor problem
 
 # RGB status LED at the entrance: blue = hold your chip, green = go, red = lot full / chip refused.
 # Each colour channel through its own ~330 ohm resistor (common-cathode LED: common leg to GND).

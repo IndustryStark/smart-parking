@@ -91,6 +91,7 @@ Stop the service, then test each part on its own (`python tools/hwtest.py -h` fo
 cd ~/smartparking && source venv/bin/activate
 python tools/hwtest.py rfid        # hold a chip at the reader
 python tools/hwtest.py sensors     # cover each IR sensor, watch the state change
+python tools/hwtest.py ultrasonic --echo 4 --trigger 23   # distance in cm, CAR / empty / no echo
 python tools/hwtest.py servo       # barrier opens and closes once
 python tools/hwtest.py led         # blue, green, red, blinking red
 python tools/hwtest.py buttons     # press button 1 and button 2
@@ -153,7 +154,7 @@ tests/       allocator, state machine, admin API (all run without hardware)
 | IR obstacle sensor per spot | OUT to the spot's GPIO (demo: 5, 6, 13, 19, 24, 20, 21, 16), VCC 3.3 V, GND |
 | Multicolor (RGB) LED | See the table below |
 | Button module (S1 + S2) | See the table below |
-| Ultrasonic HC-SR04 (optional) | TRIG to `trigger_pin`; **ECHO is 5 V: use a 1k/2k voltage divider** to the GPIO pin |
+| Ultrasonic HC-SR04 (optional) | VCC **5 V**, TRIG to `trigger_pin`; **ECHO is 5 V: use a 1k/2k voltage divider** to the GPIO pin |
 
 ### Button module (S1 = show place again, S2 = help)
 
@@ -198,6 +199,25 @@ Use a 330 ohm resistor per colour channel unless the LED module already has them
 
 The RC522 pin labelled IRQ stays unconnected. Never power the RC522 from 5 V.
 These are the Pi's default SPI0 pins, so no code change is needed: `tools/hwtest.py rfid` and the app use them as they are.
+
+### Ultrasonic sensors
+
+A spot counts as occupied when the sensor measures something closer than **30 cm**. In a model lot the floor or
+a wall may be closer than that, so the spot always looks occupied. Measure an empty spot and a parked car:
+
+```bash
+python tools/hwtest.py ultrasonic --echo 4 --trigger 23
+```
+
+Then set a limit between the two, in centimetres, in `/etc/smartparking.env` and restart the service:
+
+```bash
+PARKING_ULTRASONIC_CM=8
+```
+
+If the test prints **no echo**, the sensor is not answering: check that "GPIO pin" in the admin panel is ECHO and
+"Trigger pin" is TRIG, that VCC is on 5 V, and the ECHO divider and GND. The app ignores such readings (the spot keeps
+its state) and writes a SENSOR_ERROR line to the Log tab after 5 seconds without an answer.
 
 Change a spot's pins in the admin panel; sensors are reconfigured immediately. An ultrasonic sensor needs both pins
 (GPIO pin = ECHO, plus the trigger pin). If a sensor cannot start (for example its pin is in use by the system), that

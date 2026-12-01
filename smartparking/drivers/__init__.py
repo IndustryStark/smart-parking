@@ -28,15 +28,18 @@ def want_mock(flag=None):
     return not on_raspberry_pi()
 
 
-def build_hardware(mock, on_tag, on_change, on_repeat, on_help):
-    """Returns a Hardware tuple. Callbacks: on_tag(uid), on_change(spot_id, occupied), on_repeat(), on_help()."""
+def build_hardware(mock, on_tag, on_change, on_repeat, on_help, on_sensor_problem=None):
+    """Returns a Hardware tuple. Callbacks: on_tag(uid), on_change(spot_id, occupied), on_repeat(), on_help(),
+    on_sensor_problem(spot_id, message) when a sensor stops answering or answers again."""
     if mock:
         return Hardware(MockRFIDReader(on_tag), MockSensorBank(on_change), MockBarrier(config.BARRIER_OPEN_S),
                         MockLED(), MockButton(on_repeat), MockButton(on_help))
     return Hardware(
         RFIDReader(on_tag),
         SensorBank(on_change, config.SENSOR_POLL_S, config.SENSOR_DEBOUNCE_S,
-                   config.ULTRASONIC_THRESHOLD_M, config.ULTRASONIC_MAX_M),
+                   config.ULTRASONIC_THRESHOLD_M, config.ULTRASONIC_MAX_M,
+                   min_valid_m=config.ULTRASONIC_MIN_VALID_M, silent_s=config.ULTRASONIC_SILENT_S,
+                   on_problem=on_sensor_problem),
         ServoBarrier(config.SERVO_PIN, config.BARRIER_OPEN_S, config.SERVO_OPEN_ANGLE, config.SERVO_CLOSED_ANGLE),
         StatusLED(config.LED_PINS),
         PushButton(on_repeat, config.REPEAT_BUTTON_PIN, config.BUTTONS_ACTIVE_HIGH),

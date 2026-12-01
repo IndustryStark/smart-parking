@@ -51,12 +51,23 @@ def test_sensors(args):
 
 
 def test_ultrasonic(args):
+    import warnings
     from gpiozero import DistanceSensor
-    sensor = DistanceSensor(echo=args.echo, trigger=args.trigger, max_distance=1.5)
-    print("ECHO must go through a 1k/2k voltage divider. Ctrl+C to stop.")
+    from smartparking import config
+    warnings.simplefilter("ignore")              # gpiozero's "no echo" warnings: we say it more clearly below
+    limit_cm = config.ULTRASONIC_THRESHOLD_M * 100
+    sensor = DistanceSensor(echo=args.echo, trigger=args.trigger, max_distance=config.ULTRASONIC_MAX_M)
+    print(f"ECHO = GPIO{args.echo}, TRIG = GPIO{args.trigger}. Car limit: closer than {limit_cm:.0f} cm "
+          "(PARKING_ULTRASONIC_CM). Ctrl+C to stop.")
     try:
         while True:
-            print(f"{sensor.distance * 100:5.1f} cm", flush=True)
+            d = sensor.distance
+            if d is None or d < config.ULTRASONIC_MIN_VALID_M:
+                print("  no echo  -> check: ECHO/TRIG pins not swapped, VCC on 5 V, ECHO through the 1k/2k divider, "
+                      "GND joined", flush=True)
+            else:
+                cm = d * 100
+                print(f"{cm:6.1f} cm  -> {'CAR' if cm < limit_cm else 'empty'}", flush=True)
             time.sleep(0.3)
     except KeyboardInterrupt:
         pass

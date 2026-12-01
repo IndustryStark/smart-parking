@@ -316,3 +316,23 @@ def test_sensor_bank_frees_an_occupied_spot_whose_car_left(fake_gpiozero):
         assert (2, False) not in events and (2, True) not in events
     finally:
         bank.stop()
+
+
+def test_ultrasonic_no_echo_is_ignored_and_reported(fake_gpiozero):
+    """gpiozero reports 0 cm when no echo comes back; that must not count as a car, and is reported."""
+    from smartparking.drivers.sensors import SensorBank
+    events, problems = [], []
+    bank = SensorBank(lambda sid, occ: events.append((sid, occ)), poll_s=0.005, debounce_s=0.02,
+                      threshold_m=0.08, silent_s=0.05, on_problem=lambda sid, msg: problems.append((sid, msg)))
+    bank.configure([{"id": 1, "name": "A1", "gpio_pin": 24, "trigger_pin": 23, "sensor_kind": "ultrasonic"}])
+    try:
+        FakeDistance.instances[24].distance = 0.0           # no echo
+        assert wait_for(lambda: problems)
+        assert events == [] and problems[0][0] == 1 and "not answering" in problems[0][1]
+        FakeDistance.instances[24].distance = 0.05          # 5 cm: under the 8 cm limit -> car
+        assert wait_for(lambda: (1, True) in events)
+        assert "answering again" in problems[-1][1]
+        FakeDistance.instances[24].distance = 0.12          # 12 cm: empty
+        assert wait_for(lambda: (1, False) in events)
+    finally:
+        bank.stop()
