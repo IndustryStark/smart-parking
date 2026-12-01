@@ -84,7 +84,15 @@ def create_app(service, hardware=None, mock=False, admin_password=None, secret=N
 
     password = admin_password or config.ADMIN_PASSWORD
     if password:
-        db.set_setting("admin_hash", generate_password_hash(password))
+        # Apply the configured password only when it is new (first start, or changed in the env file /
+        # by `setup.sh --password`), so a password changed later in the admin panel survives restarts.
+        # PARKING_ADMIN_PASSWORD_VERSION changes on every `setup.sh --password`, so re-sending the same
+        # password still resets a forgotten panel password.
+        source = f"{password}\0{config.ADMIN_PASSWORD_VERSION}"
+        applied = db.get_setting("admin_pw_source")
+        if not (applied and db.get_setting("admin_hash") and check_password_hash(applied, source)):
+            db.set_setting("admin_hash", generate_password_hash(password))
+            db.set_setting("admin_pw_source", generate_password_hash(source))
     elif not db.get_setting("admin_hash"):
         db.set_setting("admin_hash", generate_password_hash(config.DEFAULT_ADMIN_PASSWORD))
         print("WARNING: admin password is the default 'admin'. Set PARKING_ADMIN_PASSWORD.")
@@ -197,8 +205,17 @@ def create_app(service, hardware=None, mock=False, admin_password=None, secret=N
                     *config.LED_PINS.values()}
 
     def check_pins(vals, spot_id=None):
-        """Reject pin choices that would crash sensor setup: reserved, duplicated or shared pins."""
-        pins = [vals[k] for k in ("gpio_pin", "trigger_pin") if vals.get(k) is not None]
+        """Reject sensor settings that cannot work: ultrasonic without both pins, reserved, duplicated or
+        shared pins. Checks the spot as it will be after the change (saved row + submitted fields).
+        An IR spot has no trigger pin, so a leftover one is cleared instead of blocking that pin."""
+        merged = dict(db.one("SELECT sensor_kind, gpio_pin, trigger_pin FROM spots WHERE id=?", (spot_id,)) or {})
+        merged.update(vals)
+        if merged.get("sensor_kind", "ir") == "ultrasonic":
+            if merged.get("gpio_pin") is None or merged.get("trigger_pin") is None:
+                raise ValueError("an ultrasonic sensor needs both pins: GPIO pin (ECHO) and trigger pin")
+        elif merged.get("trigger_pin") is not None:
+            vals["trigger_pin"] = merged["trigger_pin"] = None
+        pins = [merged[k] for k in ("gpio_pin", "trigger_pin") if merged.get(k) is not None]
         if len(pins) == 2 and pins[0] == pins[1]:
             raise ValueError("echo and trigger pins must differ")
         used = {}  # pin -> name of the spot using it
@@ -216,7 +233,9 @@ def create_app(service, hardware=None, mock=False, admin_password=None, secret=N
         warning = None
         if on_spots_changed:
             try:
-                on_spots_changed()
+                errors = on_spots_changed()
+                if errors:
+                    warning = "Saved, but these sensors could not start: " + "; ".join(errors)
             except Exception as exc:
                 warning = f"Saved, but the sensors could not be reconfigured: {exc}"
         service._notify()

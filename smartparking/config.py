@@ -35,4 +35,7 @@ ENTRANCE_POS = (0.0, 3.0)
 
 # Admin login. Set PARKING_ADMIN_PASSWORD in production; the default is for demos only.
 ADMIN_PASSWORD = os.environ.get("PARKING_ADMIN_PASSWORD")
+# Applied only when new; a password changed in the admin panel is kept until this pair changes.
+# setup.sh --password bumps the version, so it always resets the password.
+ADMIN_PASSWORD_VERSION = os.environ.get("PARKING_ADMIN_PASSWORD_VERSION", "")
 DEFAULT_ADMIN_PASSWORD = "admin"

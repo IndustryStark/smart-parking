@@ -277,3 +277,42 @@ def test_default_wiring_has_no_pin_clashes():
     pins += [s["gpio_pin"] for s in d.q("SELECT gpio_pin FROM spots")]
     assert len(pins) == len(set(pins)), sorted(p for p in pins if pins.count(p) > 1)
     assert 7 not in pins and all(2 <= p <= 27 for p in pins)    # GPIO7 is SPI CE1
+
+
+def test_sensor_bank_skips_a_bad_pin_and_keeps_the_rest(fake_gpiozero, monkeypatch):
+    from smartparking.drivers.sensors import SensorBank
+
+    class Busy(FakeDigital):
+        def __init__(self, pin, pull_up=True):
+            if pin == 14:
+                raise RuntimeError("GPIO busy")
+            super().__init__(pin, pull_up)
+    monkeypatch.setattr(sys.modules["gpiozero"], "DigitalInputDevice", Busy)
+    bank = SensorBank(lambda *a: None, poll_s=0.01, debounce_s=0.02)
+    try:
+        errors = bank.configure([
+            {"id": 1, "name": "A1", "gpio_pin": 5, "sensor_kind": "ir"},
+            {"id": 2, "name": "A2", "gpio_pin": 14, "sensor_kind": "ir"},
+            {"id": 3, "name": "A3", "gpio_pin": 6, "sensor_kind": "ultrasonic", "trigger_pin": None},
+            {"id": 4, "name": "A4", "gpio_pin": 13, "sensor_kind": "ir"},
+        ])
+        assert sorted(bank._entries) == [1, 4]
+        assert len(errors) == 2 and "A2" in errors[0] and "GPIO busy" in errors[0] and "trigger" in errors[1]
+    finally:
+        bank.stop()
+
+
+def test_sensor_bank_frees_an_occupied_spot_whose_car_left(fake_gpiozero):
+    """After a restart the debouncer starts from the saved state, so an empty sensor frees the spot."""
+    from smartparking.drivers.sensors import SensorBank
+    events = []
+    bank = SensorBank(lambda sid, occ: events.append((sid, occ)), poll_s=0.005, debounce_s=0.03)
+    bank.configure([{"id": 1, "gpio_pin": 5, "sensor_kind": "ir", "state": "OCCUPIED"},
+                    {"id": 2, "gpio_pin": 6, "sensor_kind": "ir", "state": "OCCUPIED"}])
+    try:
+        FakeDigital.instances[6].is_active = True          # spot 2: car still there
+        assert wait_for(lambda: (1, False) in events)
+        time.sleep(0.1)
+        assert (2, False) not in events and (2, True) not in events
+    finally:
+        bank.stop()

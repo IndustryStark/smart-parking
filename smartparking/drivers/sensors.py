@@ -47,25 +47,45 @@ class SensorBank:
         self._thread = None
 
     def configure(self, spots):
+        """(Re)build one device per spot. A spot whose pin cannot be opened is skipped, never fatal:
+        returns a list of error texts (empty when every sensor started).
+
+        Each spot's debouncer starts from its saved state (state == 'OCCUPIED'), so a car that left
+        while the app was off, or while sensors were being reconfigured, is still reported as gone."""
         from gpiozero import DigitalInputDevice, DistanceSensor  # Pi only
+        errors = []
         with self._lock:
             for e in self._entries.values():
-                e["device"].close()
+                try:
+                    e["device"].close()
+                except Exception:
+                    pass
             self._entries = {}
             for s in spots:
                 if s.get("gpio_pin") is None:
                     continue
-                if s.get("sensor_kind") == "ultrasonic" and s.get("trigger_pin") is not None:
-                    dev = DistanceSensor(echo=s["gpio_pin"], trigger=s["trigger_pin"], max_distance=self.max_m)
-                    kind = "ultrasonic"
-                else:
-                    dev = DigitalInputDevice(s["gpio_pin"], pull_up=True)  # IR modules pull LOW on obstacle
-                    kind = "ir"
+                label = s.get("name") or f"#{s['id']}"
+                try:
+                    if s.get("sensor_kind") == "ultrasonic":
+                        if s.get("trigger_pin") is None:
+                            raise ValueError("ultrasonic sensor needs a trigger pin")
+                        dev = DistanceSensor(echo=s["gpio_pin"], trigger=s["trigger_pin"], max_distance=self.max_m)
+                        kind = "ultrasonic"
+                    else:
+                        dev = DigitalInputDevice(s["gpio_pin"], pull_up=True)  # IR modules pull LOW on obstacle
+                        kind = "ir"
+                except Exception as exc:
+                    errors.append(f"spot {label} (GPIO{s['gpio_pin']}): {exc}")
+                    continue
                 self._entries[s["id"]] = dict(
                     device=dev, kind=kind, window=deque(maxlen=5),
-                    deb=Debouncer(max(1, round(self.debounce_s / self.poll_s)), initial=False))
+                    deb=Debouncer(max(1, round(self.debounce_s / self.poll_s)),
+                                  initial=s.get("state") == "OCCUPIED"))
         if self._thread is None:
             self.start()
+        for err in errors:
+            print("sensor not started:", err)
+        return errors
 
     def start(self):
         self._thread = threading.Thread(target=self._loop, name="spot-sensors", daemon=True)
@@ -109,7 +129,7 @@ class MockSensorBank:
         self.on_change = on_change
 
     def configure(self, spots):
-        pass
+        return []
 
     def start(self):
         pass

@@ -43,7 +43,11 @@ def main():
     holder["service"] = service
 
     def reload_sensors():
-        hw.sensors.configure(db.q("SELECT id, gpio_pin, trigger_pin, sensor_kind FROM spots"))
+        """Returns error texts for sensors that could not start; the rest keep working."""
+        errors = hw.sensors.configure(db.q("SELECT id, name, gpio_pin, trigger_pin, sensor_kind, state FROM spots"))
+        for err in errors or []:
+            service._log("SENSOR_ERROR", f"Sensor not started: {err}")
+        return errors
 
     app = create_app(service, hardware={"reader": hw.reader, "sensors": hw.sensors,
                                         "repeat_button": hw.repeat_button, "help_button": hw.help_button}, mock=mock, on_spots_changed=reload_sensors)

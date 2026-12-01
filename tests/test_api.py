@@ -73,7 +73,7 @@ def test_gpio_pin_conflicts_are_rejected(client):
     assert new(8).status_code == 400            # SPI chip-select of the RFID reader
     assert new(18).status_code == 400           # servo
     assert new(30).status_code == 400           # not a header GPIO
-    assert new(4, trigger_pin=4).status_code == 400
+    assert new(4, trigger_pin=4, sensor_kind="ultrasonic").status_code == 400
     assert new(4).status_code == 201            # a free pin works
     spots = {s["name"]: s["id"] for s in client.get("/api/admin/spots").get_json()}
     r = client.put(f"/api/admin/spots/{spots['A1']}", json={"gpio_pin": 6})   # A2's pin
@@ -137,3 +137,43 @@ def test_sensor_change_is_saved(client):
     assert client.put(f"/api/admin/spots/{a1['id']}", json=body).status_code == 200
     a1 = next(s for s in client.get("/api/admin/spots").get_json() if s["name"] == "A1")
     assert (a1["sensor_kind"], a1["gpio_pin"], a1["trigger_pin"]) == ("ultrasonic", 4, 23)
+
+
+def test_ultrasonic_needs_both_pins_and_ir_drops_trigger(client):
+    login(client)
+    a1 = next(s for s in client.get("/api/admin/spots").get_json() if s["name"] == "A1")
+    r = client.put(f"/api/admin/spots/{a1['id']}", json={"sensor_kind": "ultrasonic", "gpio_pin": 4, "trigger_pin": None})
+    assert r.status_code == 400 and "trigger" in r.get_json()["error"]
+    r = client.put(f"/api/admin/spots/{a1['id']}", json={"sensor_kind": "ultrasonic"})   # saved row has no trigger
+    assert r.status_code == 400
+    assert client.put(f"/api/admin/spots/{a1['id']}", json={"sensor_kind": "ir", "trigger_pin": 23}).status_code == 200
+    a1 = next(s for s in client.get("/api/admin/spots").get_json() if s["name"] == "A1")
+    assert a1["trigger_pin"] is None
+
+
+def test_sensor_start_errors_become_a_warning(service):
+    from smartparking.web import create_app
+    c = create_app(service, on_spots_changed=lambda: ["spot Q1 (GPIO4): GPIO busy"],
+                   admin_password="secret123", secret="t").test_client()
+    c.post("/api/admin/login", json={"password": "secret123"})
+    zone = c.get("/api/admin/zones").get_json()[0]["id"]
+    r = c.post("/api/admin/spots", json={"name": "Q1", "zone_id": zone, "gpio_pin": 4})
+    assert r.status_code == 201 and "GPIO busy" in r.get_json()["warning"]
+
+
+def test_panel_password_survives_restart_until_env_changes(service, monkeypatch):
+    from smartparking import config
+    from smartparking.web import create_app
+    start = lambda pw: create_app(service, admin_password=pw, secret="t").test_client()
+    ok = lambda c, pw: c.post("/api/admin/login", json={"password": pw}).status_code == 200
+    c = start("envpass11")
+    assert ok(c, "envpass11")
+    assert c.post("/api/admin/password", json={"old": "envpass11", "new": "panelpass1"}).status_code == 200
+    c = start("envpass11")                       # restart, same env password: the panel change is kept
+    assert ok(c, "panelpass1") and not ok(c, "envpass11")
+    c = start("newenvpass")                      # setup.sh --password with a new password: applied
+    assert ok(c, "newenvpass")
+    c.post("/api/admin/password", json={"old": "newenvpass", "new": "panelpass2"})
+    monkeypatch.setattr(config, "ADMIN_PASSWORD_VERSION", "2")
+    c = start("newenvpass")                      # same password again, new version: still resets
+    assert ok(c, "newenvpass")

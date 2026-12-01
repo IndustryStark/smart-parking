@@ -26,8 +26,8 @@ in `/etc/smartparking.env` and installs the service. Afterwards open `http://<pi
 sudo bash setup.sh --password MyNewPass123
 ```
 
-The password lives only on the Pi, never in the repository. A password changed in the admin panel is replaced by
-the one in `/etc/smartparking.env` on the next restart, so use `--password` to change it for good.
+The password lives only on the Pi, never in the repository. You can also change it in the admin panel; that change
+is kept across restarts until you set a new one with `--password`.
 
 Run `setup.sh` again after unzipping a newer version into the same folder; the database in `data/` is kept.
 Wire the hardware first (see "Wiring" below) and test it with `tools/hwtest.py`.
@@ -199,7 +199,9 @@ Use a 330 ohm resistor per colour channel unless the LED module already has them
 The RC522 pin labelled IRQ stays unconnected. Never power the RC522 from 5 V.
 These are the Pi's default SPI0 pins, so no code change is needed: `tools/hwtest.py rfid` and the app use them as they are.
 
-Change a spot's pins in the admin panel; sensors are reconfigured immediately. The panel refuses pins 7, 8, 9, 10, 11, 25
+Change a spot's pins in the admin panel; sensors are reconfigured immediately. An ultrasonic sensor needs both pins
+(GPIO pin = ECHO, plus the trigger pin). If a sensor cannot start (for example its pin is in use by the system), that
+spot is skipped, the rest keep working, and the admin panel and Log tab say which one failed. The panel refuses pins 7, 8, 9, 10, 11, 25
 (RFID), 12 (servo), 17, 18, 27 (LED), 22 and 26 (buttons), pins outside 2-27, and a pin already used by another spot.
 
 ## Tests

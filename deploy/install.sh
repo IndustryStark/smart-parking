@@ -86,13 +86,16 @@ if [ ! -f "$ENV_FILE" ]; then
   # Subshell: keep umask 077 for this secret file only, not for files created later (service, kiosk).
   (umask 077; cat > "$ENV_FILE" <<EOF
 PARKING_ADMIN_PASSWORD=$ADMIN_PW
+PARKING_ADMIN_PASSWORD_VERSION=$(date +%s)
 PARKING_SECRET=$(openssl rand -hex 24)
 PARKING_RESERVATION_S=180
 EOF
   )
 elif [ -n "$ADMIN_PW" ]; then
   echo "==> Setting the new admin password in $ENV_FILE"
-  (umask 077; { grep -v '^PARKING_ADMIN_PASSWORD=' "$ENV_FILE" || true; echo "PARKING_ADMIN_PASSWORD=$ADMIN_PW"; } > "$ENV_FILE.new")
+  # A new version makes the app apply this password even if it equals the old one (resets a panel change).
+  (umask 077; { grep -v '^PARKING_ADMIN_PASSWORD\(_VERSION\)\?=' "$ENV_FILE" || true
+                echo "PARKING_ADMIN_PASSWORD=$ADMIN_PW"; echo "PARKING_ADMIN_PASSWORD_VERSION=$(date +%s)"; } > "$ENV_FILE.new")
   mv "$ENV_FILE.new" "$ENV_FILE"
 else
   echo "==> Keeping the admin password in $ENV_FILE (to change it: sudo bash setup.sh --password <new>)"
